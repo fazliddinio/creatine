@@ -32,6 +32,7 @@ class Creatine:
         self.static_dir = os.path.abspath(static_dir)
         self._static_root = "/static"
         self._routes: Dict[str, Route] = {}
+        self._exception_handler: Optional[Callable] = None
 
     def route(self, pattern: str, methods: Optional[List[str]] = None) -> Callable:
         """Register a route handler via decorator."""
@@ -44,10 +45,22 @@ class Creatine:
         self, pattern: str, handler: Callable, methods: Optional[List[str]] = None
     ) -> None:
         """Register a route directly."""
-        assert pattern not in self._routes, f"Route '{pattern}' already exists."
+        assert pattern not in self._routes, f"Route \''{pattern}\'' already exists."
         self._routes[pattern] = Route(
             path_pattern=pattern, handler=handler, methods=methods
         )
+
+    def add_exception_handler(self, handler: Callable) -> None:
+        """Register a custom exception handler."""
+        self._exception_handler = handler
+
+    def _handle_exception(
+        self, request: Any, response: Response, exception: Exception
+    ) -> None:
+        if self._exception_handler is not None:
+            self._exception_handler(request, response, exception)
+        else:
+            raise exception
 
     def template(self, name: str, context: Optional[Dict[str, Any]] = None) -> str:
         """Render a Jinja2 template."""
@@ -72,7 +85,7 @@ class Creatine:
                 raise HTTPError(status=404)
             route.handle_request(request, response, **kwargs)
         except Exception as e:
-            raise e
+            self._handle_exception(request, response, e)
         return response
 
     def session(self, base_url: str = "http://testserver") -> RequestsSession:
