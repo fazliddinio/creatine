@@ -1,7 +1,8 @@
 """Core application class for the Creatine framework."""
 
+import logging
 import os
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
 from jinja2 import Environment, FileSystemLoader
 from requests import Session as RequestsSession
@@ -9,15 +10,19 @@ from whitenoise import WhiteNoise
 from wsgiadapter import WSGIAdapter
 
 from .exceptions import HTTPError
+from .middleware import Middleware
 from .route import Route
 from .response import Response
 from .utils import empty_wsgi_app, cut_static_root, request_for_static
+
+logger = logging.getLogger("creatine")
 
 
 class Creatine:
     """The main application class.
 
-    Create an instance, register routes, and serve via WSGI.
+    Create an instance, register routes and middleware, and serve
+    via a WSGI server like Gunicorn.
     """
 
     def __init__(
@@ -33,6 +38,11 @@ class Creatine:
         self._static_root = "/static"
         self._routes: Dict[str, Route] = {}
         self._exception_handler: Optional[Callable] = None
+        self._middleware = Middleware(self)
+
+    def add_middleware(self, middleware_cls: Type[Middleware], **kwargs: Any) -> None:
+        """Register a middleware class."""
+        self._middleware.add(middleware_cls, **kwargs)
 
     def route(self, pattern: str, methods: Optional[List[str]] = None) -> Callable:
         """Register a route handler via decorator."""
@@ -45,10 +55,11 @@ class Creatine:
         self, pattern: str, handler: Callable, methods: Optional[List[str]] = None
     ) -> None:
         """Register a route directly."""
-        assert pattern not in self._routes, f"Route \''{pattern}\'' already exists."
+        assert pattern not in self._routes, f"Route '{pattern}' already exists."
         self._routes[pattern] = Route(
             path_pattern=pattern, handler=handler, methods=methods
         )
+        logger.debug("Registered route: %s", pattern)
 
     def add_exception_handler(self, handler: Callable) -> None:
         """Register a custom exception handler."""
@@ -103,7 +114,4 @@ class Creatine:
             white_noise = WhiteNoise(empty_wsgi_app(), root=self.static_dir)
             return white_noise(environ, start_response)
 
-        from webob import Request
-        request = Request(environ)
-        response = self.dispatch_request(request)
-        return response(environ, start_response)
+        return self._middleware(environ, start_response)
