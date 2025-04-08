@@ -22,7 +22,7 @@ class Creatine:
     """The main application class.
 
     Create an instance, register routes and middleware, and serve
-    via a WSGI server like Gunicorn.
+    via a WSGI server (Gunicorn) or ASGI server (Uvicorn).
     """
 
     def __init__(
@@ -104,6 +104,11 @@ class Creatine:
         session = RequestsSession()
         session.mount(base_url, WSGIAdapter(self))
         return session
+
+    def as_asgi(self) -> "Callable":
+        """Return an ASGI callable for this app."""
+        from .asgi import ASGIAdapter
+        return ASGIAdapter(self)
 
     def __call__(self, environ: dict, start_response: Callable) -> Any:
         """WSGI entry point."""
