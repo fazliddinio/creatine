@@ -32,6 +32,10 @@ class Database:
         for row in self.conn.execute(sql).fetchall():
             instance = table()
             for field, value in zip(fields, row):
+                if field.endswith('_id'):
+                    field = field[:-3]
+                    fk = getattr(table, field)
+                    value = self.get(fk.table, id=value)
                 setattr(instance, field, value)
             result.append(instance)
 
@@ -46,6 +50,10 @@ class Database:
 
         instance = table()
         for field, value in zip(fields, row):
+            if field.endswith('_id'):
+                field = field[:-3]
+                fk = getattr(table, field)
+                value = self.get(fk.table, id=value)
             setattr(instance, field, value)
 
         return instance
@@ -81,6 +89,8 @@ class Table:
         for name, field in inspect.getmembers(cls):
             if isinstance(field, Column):
                 fields.append(f"{name} {field.sql_type}")
+            elif isinstance(field, ForeignKey):
+                fields.append(f"{name}_id INTEGER")
 
         fields_str = ", ".join(fields)
         name = cls.__name__.lower()
@@ -97,6 +107,10 @@ class Table:
             if isinstance(field, Column):
                 fields.append(name)
                 values.append(getattr(self, name))
+                placeholders.append('?')
+            elif isinstance(field, ForeignKey):
+                fields.append(name + "_id")
+                values.append(getattr(self, name).id)
                 placeholders.append('?')
 
         sql = INSERT_SQL.format(
@@ -115,6 +129,8 @@ class Table:
         for name, field in inspect.getmembers(cls):
             if isinstance(field, Column):
                 fields.append(name)
+            if isinstance(field, ForeignKey):
+                fields.append(name + "_id")
 
         sql = SELECT_ALL_SQL.format(
             name=cls.__name__.lower(), fields=", ".join(fields)
@@ -129,6 +145,8 @@ class Table:
         for name, field in inspect.getmembers(cls):
             if isinstance(field, Column):
                 fields.append(name)
+            if isinstance(field, ForeignKey):
+                fields.append(name + '_id')
 
         sql = SELECT_WHERE_SQL.format(
             name=cls.__name__.lower(), fields=", ".join(fields)
@@ -155,3 +173,10 @@ class Column:
     @property
     def sql_type(self) -> str:
         return self.SQLITE_TYPE_MAP[self.type]
+
+
+class ForeignKey:
+    """Defines a foreign key relationship to another Table."""
+
+    def __init__(self, table: Type[Table]) -> None:
+        self.table = table
