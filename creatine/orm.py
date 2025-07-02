@@ -1,4 +1,28 @@
-"""Simple SQLite ORM for the Creatine framework."""
+"""Simple SQLite ORM for the Creatine framework.
+
+Provides a declarative way to define database tables, create them,
+and perform CRUD operations. Supports foreign key relationships.
+
+Example:
+    db = Database("./app.db")
+
+    class Author(Table):
+        name = Column(str)
+        age = Column(int)
+
+    class Book(Table):
+        title = Column(str)
+        author = ForeignKey(Author)
+
+    db.create(Author)
+    db.create(Book)
+
+    author = Author(name="Jane", age=30)
+    db.save(author)
+
+    all_authors = db.all(Author)
+    jane = db.get(Author, id=1)
+"""
 
 import inspect
 import sqlite3
@@ -6,26 +30,34 @@ from typing import Any, Dict, List, Optional, Tuple, Type
 
 
 class Database:
-    """SQLite database connection and query interface."""
+    """SQLite database connection and query interface.
+
+    Args:
+        path: Path to the SQLite database file.
+    """
 
     def __init__(self, path: str) -> None:
         self.conn = sqlite3.Connection(path)
 
     @property
     def tables(self) -> List[str]:
+        """List all table names in the database."""
         SELECT_TABLES_SQL = "SELECT name FROM sqlite_master WHERE type = 'table';"
         return [x[0] for x in self.conn.execute(SELECT_TABLES_SQL).fetchall()]
 
     def create(self, table: Type["Table"]) -> None:
+        """Create a table in the database if it doesn't exist."""
         self.conn.execute(table._get_create_sql())
 
     def save(self, instance: "Table") -> None:
+        """Insert a new row and set its id."""
         sql, values = instance._get_insert_sql()
         cursor = self.conn.execute(sql, values)
         instance._data['id'] = cursor.lastrowid
         self.conn.commit()
 
     def all(self, table: Type["Table"]) -> List["Table"]:
+        """Fetch all rows from a table as model instances."""
         sql, fields = table._get_select_all_sql()
 
         result: List[Table] = []
@@ -42,6 +74,11 @@ class Database:
         return result
 
     def get(self, table: Type["Table"], id: int) -> "Table":
+        """Fetch a single row by primary key.
+
+        Raises:
+            Exception: If no row exists with the given id.
+        """
         sql, fields, params = table._get_select_where_sql(id=id)
 
         row = self.conn.execute(sql, params).fetchone()
@@ -59,18 +96,24 @@ class Database:
         return instance
 
     def update(self, instance: "Table") -> None:
+        """Update an existing row based on its id."""
         sql, values = instance._get_update_sql()
         self.conn.execute(sql, values)
         self.conn.commit()
 
     def delete(self, table: Type["Table"], id: int) -> None:
+        """Delete a row by primary key."""
         sql, params = table._get_delete_sql(id)
         self.conn.execute(sql, params)
         self.conn.commit()
 
 
 class Table:
-    """Base class for ORM table definitions."""
+    """Base class for ORM table definitions.
+
+    Define columns as class attributes using Column() and ForeignKey().
+    Instances represent individual rows.
+    """
 
     def __init__(self, **kwargs: Any) -> None:
         self._data: Dict[str, Any] = {'id': None}
@@ -198,14 +241,18 @@ class Table:
 
 
 class Column:
-    """Defines a column on a Table."""
+    """Defines a column on a Table.
+
+    Args:
+        column_type: Python type (str, int, float, bytes, bool).
+    """
 
     SQLITE_TYPE_MAP = {
         int: "INTEGER",
         float: "REAL",
         str: "TEXT",
         bytes: "BLOB",
-        bool: "INTEGER",
+        bool: "INTEGER",  # 0 or 1
     }
 
     def __init__(self, column_type: type) -> None:
@@ -213,11 +260,16 @@ class Column:
 
     @property
     def sql_type(self) -> str:
+        """Return the SQLite type string for this column."""
         return self.SQLITE_TYPE_MAP[self.type]
 
 
 class ForeignKey:
-    """Defines a foreign key relationship to another Table."""
+    """Defines a foreign key relationship to another Table.
+
+    Args:
+        table: The referenced Table class.
+    """
 
     def __init__(self, table: Type[Table]) -> None:
         self.table = table
