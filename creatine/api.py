@@ -48,7 +48,7 @@ class Creatine:
     ) -> None:
         self.templates = Environment(
             loader=FileSystemLoader(os.path.abspath(templates_dir)),
-            autoescape=["html", "xml"],
+            autoescape=True,
         )
         self.static_dir = os.path.abspath(static_dir)
         self._static_root = "/static"
@@ -165,7 +165,7 @@ class Creatine:
         for pattern, route in self._routes.items():
             matched, kwargs = route.match(request_path=path)
             if matched is True:
-                return route, kwargs
+                return route, kwargs or {}
 
         return None, {}
 
